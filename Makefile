@@ -1,6 +1,7 @@
 CC          := swiftc
+SWIFTFLAGS  := -O -whole-module-optimization
 TARGET      := mwm
-SRC         := main.swift
+SRCS        := $(wildcard Sources/*.swift)
 PLIST       := com.user.mwm.plist
 AGENT_DIR   := $(HOME)/Library/LaunchAgents
 BINARY_DEST := /usr/local/bin/$(TARGET)
@@ -10,8 +11,8 @@ CURR_DIR    := $(HOME)/projects/mwm
 
 all: $(TARGET)
 
-$(TARGET): $(SRC)
-	$(CC) $(SRC) -o $(TARGET)
+$(TARGET): $(SRCS)
+	$(CC) $(SWIFTFLAGS) $(SRCS) -o $(TARGET)
 
 install: $(TARGET)
 	@echo "Stopping existing agent..."
