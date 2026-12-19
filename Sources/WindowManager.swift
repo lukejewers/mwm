@@ -7,6 +7,7 @@ enum LayoutState: Equatable {
 
 final class WindowManager {
     private let configStore: ConfigStore
+    private let ownPID = ProcessInfo.processInfo.processIdentifier
 
     private(set) var currentLayoutState: LayoutState = .fullscreen {
         didSet {
@@ -17,6 +18,11 @@ final class WindowManager {
     }
     private(set) var isSwapped: Bool = false
 
+    /// Most-recently-activated external regular app PIDs (index 0 = current/most recent).
+    private(set) var recentAppPIDs: [pid_t] = []
+    private var activationObserver: NSObjectProtocol?
+    private var terminationObserver: NSObjectProtocol?
+
     var onLayoutStateChange: ((LayoutState) -> Void)?
 
     static let leftHalfUnit   = CGRect(x: 0.0,  y: 0.0,  width: 0.5,  height: 1.0)
@@ -26,9 +32,67 @@ final class WindowManager {
 
     private static let enhancedUIAttr = "AXEnhancedUserInterface" as CFString
     private static let frameTolerance: CGFloat = 2.0
+    private static let maxRecentApps = 24
 
     init(configStore: ConfigStore) {
         self.configStore = configStore
+        if let front = NSWorkspace.shared.frontmostApplication,
+           front.activationPolicy == .regular,
+           front.processIdentifier != ownPID {
+            recentAppPIDs = [front.processIdentifier]
+        }
+        startTrackingActivations()
+    }
+
+    deinit {
+        let nc = NSWorkspace.shared.notificationCenter
+        if let observer = activationObserver { nc.removeObserver(observer) }
+        if let observer = terminationObserver { nc.removeObserver(observer) }
+    }
+
+    private func startTrackingActivations() {
+        let nc = NSWorkspace.shared.notificationCenter
+        activationObserver = nc.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let self = self,
+                  let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
+                return
+            }
+            self.recordActivatedApp(app)
+        }
+
+        terminationObserver = nc.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let self = self,
+                  let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
+                return
+            }
+            self.recentAppPIDs.removeAll { $0 == app.processIdentifier }
+        }
+    }
+
+    func recordActivatedApp(_ app: NSRunningApplication) {
+        guard app.activationPolicy == .regular else { return }
+        recordActivatedPID(app.processIdentifier)
+    }
+
+    func recordActivatedPID(_ pid: pid_t) {
+        guard pid != ownPID else { return }
+        recentAppPIDs.removeAll { $0 == pid }
+        recentAppPIDs.insert(pid, at: 0)
+        if recentAppPIDs.count > Self.maxRecentApps {
+            recentAppPIDs.removeLast(recentAppPIDs.count - Self.maxRecentApps)
+        }
+    }
+
+    func mruRank(for pid: pid_t) -> Int? {
+        recentAppPIDs.firstIndex(of: pid)
     }
 
     func moveFocusedWindow(toUnit unit: CGRect) {
@@ -197,20 +261,7 @@ final class WindowManager {
             if runningApp.isActive && slot.isPopup && overrideUnit == nil {
                 runningApp.hide()
             } else {
-                runningApp.activate()
-                if let unit = targetUnit {
-                    // Try immediately for zero-latency switching; retry only if window wasn't ready.
-                    let pid = runningApp.processIdentifier
-                    if !moveWindow(ofPID: pid, toUnit: unit, raise: true) {
-                        moveWindowWithRetry(
-                            pid: pid,
-                            toUnit: unit,
-                            raise: true,
-                            attemptsRemaining: 4,
-                            delay: 0.06
-                        )
-                    }
-                }
+                activateRunningApp(runningApp, targetUnit: targetUnit)
             }
         } else if let url = workspace.urlForApplication(withBundleIdentifier: bundleID) {
             workspace.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { [weak self] app, _ in
@@ -234,9 +285,123 @@ final class WindowManager {
         }
     }
 
+    func activateRunningApp(_ app: NSRunningApplication, targetUnit: CGRect?) {
+        app.activate()
+        recordActivatedApp(app)
+        if let unit = targetUnit {
+            let pid = app.processIdentifier
+            if !moveWindow(ofPID: pid, toUnit: unit, raise: true) {
+                moveWindowWithRetry(
+                    pid: pid,
+                    toUnit: unit,
+                    raise: true,
+                    attemptsRemaining: 4,
+                    delay: 0.06
+                )
+            }
+        } else {
+            let appElement = AXUIElementCreateApplication(app.processIdentifier)
+            if let window = targetWindow(for: appElement) {
+                AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+            }
+        }
+    }
+
+    /// Activates an arbitrary running app (or launches a configured app by bundle ID),
+    /// respecting the current layout mode and popup configuration.
+    func focusOrLaunch(pid: pid_t?, bundleID: String) {
+        if let slot = configStore.config.appSlots.first(where: { $0.bundleID == bundleID }) {
+            openAndActivate(slot: slot)
+            return
+        }
+
+        let workspace = NSWorkspace.shared
+        let targetUnit: CGRect? = (currentLayoutState == .fullscreen) ? Self.fullscreenUnit : nil
+
+        if let pid = pid,
+           let running = workspace.runningApplications.first(where: { $0.processIdentifier == pid && !$0.isTerminated }) {
+            activateRunningApp(running, targetUnit: targetUnit)
+            return
+        }
+
+        if !bundleID.isEmpty,
+           let running = workspace.runningApplications.first(where: { $0.bundleIdentifier == bundleID }) {
+            activateRunningApp(running, targetUnit: targetUnit)
+            return
+        }
+
+        if !bundleID.isEmpty,
+           let url = workspace.urlForApplication(withBundleIdentifier: bundleID) {
+            workspace.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { [weak self] app, _ in
+                guard let self = self, let unit = targetUnit else { return }
+                DispatchQueue.main.async {
+                    if let pid = app?.processIdentifier {
+                        self.moveWindowWithRetry(pid: pid, toUnit: unit, raise: true, attemptsRemaining: 8, delay: 0.15)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Emacs `other-window` (`⌃⌘O`): in Split Pane toggles focus between the two paired panes;
+    /// otherwise switches to the most recently used previous application.
+    func switchToOtherWindow() {
+        let workspace = NSWorkspace.shared
+        let frontmost = workspace.frontmostApplication
+        let frontPID = frontmost?.processIdentifier
+
+        // In Split Pane mode, flip directly between the two configured panes if one is active.
+        if currentLayoutState == .twoPane {
+            let split = configStore.config.splitPane
+            if let leftSlot = configStore.config.slot(withID: split.leftSlotID),
+               let rightSlot = configStore.config.slot(withID: split.rightSlotID),
+               leftSlot.bundleID != rightSlot.bundleID {
+                let frontBundle = frontmost?.bundleIdentifier
+                if frontBundle == leftSlot.bundleID {
+                    openAndActivate(slot: rightSlot)
+                    return
+                } else if frontBundle == rightSlot.bundleID {
+                    openAndActivate(slot: leftSlot)
+                    return
+                }
+            }
+        }
+
+        let runningRegular = workspace.runningApplications.filter {
+            $0.activationPolicy == .regular && $0.processIdentifier != ownPID && !$0.isTerminated
+        }
+        let runningByPID = Dictionary(uniqueKeysWithValues: runningRegular.map { ($0.processIdentifier, $0) })
+
+        // Pick the most recent MRU app that isn't currently frontmost.
+        var target: NSRunningApplication?
+        for pid in recentAppPIDs where pid != frontPID {
+            if let app = runningByPID[pid] {
+                target = app
+                break
+            }
+        }
+
+        // Fallback if MRU doesn't have a second entry yet (e.g. immediately after launch).
+        if target == nil {
+            target = runningRegular.first(where: { $0.processIdentifier != frontPID })
+        }
+
+        guard let nextApp = target else { return }
+        if let bundleID = nextApp.bundleIdentifier,
+           let slot = configStore.config.appSlots.first(where: { $0.bundleID == bundleID }) {
+            let unit: CGRect? = slot.isPopup
+                ? Self.centerUnit
+                : (currentLayoutState == .fullscreen ? Self.fullscreenUnit : nil)
+            activateRunningApp(nextApp, targetUnit: unit)
+        } else {
+            let unit: CGRect? = (currentLayoutState == .fullscreen) ? Self.fullscreenUnit : nil
+            activateRunningApp(nextApp, targetUnit: unit)
+        }
+    }
+
     func terminateFocusedApp() {
         guard let frontmostApp = NSWorkspace.shared.frontmostApplication else { return }
-        guard frontmostApp.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        guard frontmostApp.processIdentifier != ownPID else { return }
         frontmostApp.terminate()
     }
 

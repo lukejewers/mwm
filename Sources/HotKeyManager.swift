@@ -9,40 +9,48 @@ enum FixedAction: UInt32, CaseIterable {
     case layoutFull = 5
     case layoutSplit = 6
     case terminate = 7
+    case otherWindow = 8
+    case switchBuffer = 9
 
     var keyCode: UInt32 {
         switch self {
-        case .moveLeft:    return UInt32(kVK_LeftArrow)
-        case .moveRight:   return UInt32(kVK_RightArrow)
-        case .maximize:    return UInt32(kVK_UpArrow)
-        case .centre:      return UInt32(kVK_DownArrow)
-        case .layoutFull:  return UInt32(kVK_ANSI_F)
-        case .layoutSplit: return UInt32(kVK_ANSI_E)
-        case .terminate:   return UInt32(kVK_ANSI_W)
+        case .moveLeft:     return UInt32(kVK_LeftArrow)
+        case .moveRight:    return UInt32(kVK_RightArrow)
+        case .maximize:     return UInt32(kVK_UpArrow)
+        case .centre:       return UInt32(kVK_DownArrow)
+        case .layoutFull:   return UInt32(kVK_ANSI_F)
+        case .layoutSplit:  return UInt32(kVK_ANSI_E)
+        case .terminate:    return UInt32(kVK_ANSI_W)
+        case .otherWindow:  return UInt32(kVK_ANSI_O)
+        case .switchBuffer: return UInt32(kVK_ANSI_B)
         }
     }
 
     var keyDisplay: String {
         switch self {
-        case .moveLeft:    return "←"
-        case .moveRight:   return "→"
-        case .maximize:    return "↑"
-        case .centre:      return "↓"
-        case .layoutFull:  return "F"
-        case .layoutSplit: return "E"
-        case .terminate:   return "W"
+        case .moveLeft:     return "←"
+        case .moveRight:    return "→"
+        case .maximize:     return "↑"
+        case .centre:       return "↓"
+        case .layoutFull:   return "F"
+        case .layoutSplit:  return "E"
+        case .terminate:    return "W"
+        case .otherWindow:  return "O"
+        case .switchBuffer: return "B"
         }
     }
 
     var description: String {
         switch self {
-        case .moveLeft:    return "Snap Left Half"
-        case .moveRight:   return "Snap Right Half"
-        case .maximize:    return "Maximize Window"
-        case .centre:      return "Center Window"
-        case .layoutFull:  return "Fullscreen Layout"
-        case .layoutSplit: return "Split Pane Layout / Swap"
-        case .terminate:   return "Quit Focused App"
+        case .moveLeft:     return "Snap Left Half"
+        case .moveRight:    return "Snap Right Half"
+        case .maximize:     return "Maximize Window"
+        case .centre:       return "Center Window"
+        case .layoutFull:   return "Fullscreen Layout"
+        case .layoutSplit:  return "Split Pane Layout / Swap"
+        case .terminate:    return "Quit Focused App"
+        case .otherWindow:  return "Other Window / Previous App"
+        case .switchBuffer: return "Switch Buffer (Minibuffer)"
         }
     }
 }
@@ -60,14 +68,16 @@ final class HotKeyManager {
     private static weak var sharedInstance: HotKeyManager?
 
     private let windowManager: WindowManager
+    private let onToggleBufferSwitcher: () -> Void
     private var fixedRefs: [EventHotKeyRef] = []
     private var slotRefs: [EventHotKeyRef] = []
     private var activeSlotBindings: [SlotBinding] = []
     private var slotIDByHotKeyID: [UInt32: String] = [:]
     private var handlerInstalled = false
 
-    init(windowManager: WindowManager) {
+    init(windowManager: WindowManager, onToggleBufferSwitcher: @escaping () -> Void = {}) {
         self.windowManager = windowManager
+        self.onToggleBufferSwitcher = onToggleBufferSwitcher
         HotKeyManager.sharedInstance = self
     }
 
@@ -172,13 +182,15 @@ final class HotKeyManager {
     private func handleHotKey(id: UInt32) {
         if let action = FixedAction(rawValue: id) {
             switch action {
-            case .moveLeft:    windowManager.moveFocusedWindow(toUnit: WindowManager.leftHalfUnit)
-            case .moveRight:   windowManager.moveFocusedWindow(toUnit: WindowManager.rightHalfUnit)
-            case .maximize:    windowManager.moveFocusedWindow(toUnit: WindowManager.fullscreenUnit)
-            case .centre:      windowManager.moveFocusedWindow(toUnit: WindowManager.centerUnit)
-            case .layoutFull:  windowManager.switchLayouts(to: .fullscreen)
-            case .layoutSplit: windowManager.switchLayouts(to: .twoPane)
-            case .terminate:   windowManager.terminateFocusedApp()
+            case .moveLeft:     windowManager.moveFocusedWindow(toUnit: WindowManager.leftHalfUnit)
+            case .moveRight:    windowManager.moveFocusedWindow(toUnit: WindowManager.rightHalfUnit)
+            case .maximize:     windowManager.moveFocusedWindow(toUnit: WindowManager.fullscreenUnit)
+            case .centre:       windowManager.moveFocusedWindow(toUnit: WindowManager.centerUnit)
+            case .layoutFull:   windowManager.switchLayouts(to: .fullscreen)
+            case .layoutSplit:  windowManager.switchLayouts(to: .twoPane)
+            case .terminate:    windowManager.terminateFocusedApp()
+            case .otherWindow:  windowManager.switchToOtherWindow()
+            case .switchBuffer: onToggleBufferSwitcher()
             }
             return
         }

@@ -77,13 +77,15 @@ App shortcuts are configurable from the menu bar, Settings window, or `config.js
 
 ### Window Management (Built-in)
 
-| Key   | Action                                |
-|-------|---------------------------------------|
-| Left  | Snap focused window to the Left Half  |
-| Right | Snap focused window to the Right Half |
-| Up    | Maximize focused window               |
-| Down  | Center focused window (62% size)      |
-| W     | Terminate frontmost app               |
+| Key   | Action                                                                  |
+|-------|-------------------------------------------------------------------------|
+| B     | Switch Buffer — Emacs-style minibuffer (`C-n`/`C-p`/`C-g`/`RET`)        |
+| O     | Other Window — toggle between last two apps (or left/right split panes) |
+| Left  | Snap focused window to the Left Half                                    |
+| Right | Snap focused window to the Right Half                                   |
+| Up    | Maximize focused window                                                 |
+| Down  | Center focused window (62% size)                                        |
+| W     | Terminate frontmost app                                                 |
 
 ### Layout Modes (Built-in)
 

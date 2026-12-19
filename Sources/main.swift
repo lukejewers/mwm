@@ -6,19 +6,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKeyManager: HotKeyManager!
     private var statusBarController: StatusBarController!
     private var settingsWindowController: SettingsWindowController!
+    private var bufferSwitcherController: BufferSwitcherController!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupMainMenu()
 
         configStore = ConfigStore()
         windowManager = WindowManager(configStore: configStore)
-        hotKeyManager = HotKeyManager(windowManager: windowManager)
+        bufferSwitcherController = BufferSwitcherController(
+            configStore: configStore,
+            windowManager: windowManager
+        )
+        hotKeyManager = HotKeyManager(
+            windowManager: windowManager,
+            onToggleBufferSwitcher: { [weak self] in
+                self?.bufferSwitcherController.toggle()
+            }
+        )
         settingsWindowController = SettingsWindowController(configStore: configStore)
         statusBarController = StatusBarController(
             configStore: configStore,
             windowManager: windowManager,
             onOpenSettings: { [weak self] in
                 self?.settingsWindowController.show()
+            },
+            onSwitchBuffer: { [weak self] in
+                self?.bufferSwitcherController.toggle()
             }
         )
 

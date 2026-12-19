@@ -26,6 +26,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let configStore: ConfigStore
     private let windowManager: WindowManager
     private let onOpenSettings: () -> Void
+    private let onSwitchBuffer: () -> Void
 
     private let fullscreenIcon: NSImage?
     private let splitPaneIcon: NSImage?
@@ -41,11 +42,13 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     init(
         configStore: ConfigStore,
         windowManager: WindowManager,
-        onOpenSettings: @escaping () -> Void
+        onOpenSettings: @escaping () -> Void,
+        onSwitchBuffer: @escaping () -> Void = {}
     ) {
         self.configStore = configStore
         self.windowManager = windowManager
         self.onOpenSettings = onOpenSettings
+        self.onSwitchBuffer = onSwitchBuffer
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         self.menu = NSMenu()
 
@@ -210,6 +213,16 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         let splitAppsItem = NSMenuItem(title: "Split Pane Apps", action: nil, keyEquivalent: "")
         splitAppsItem.submenu = buildSplitPaneSubmenu(config: config, resolveApp: resolveApp)
         menu.addItem(splitAppsItem)
+
+        let switchBufferItem = NSMenuItem(title: "Switch Buffer…", action: #selector(openBufferSwitcher), keyEquivalent: "b")
+        switchBufferItem.keyEquivalentModifierMask = [.control, .command]
+        switchBufferItem.target = self
+        menu.addItem(switchBufferItem)
+
+        let otherWindowItem = NSMenuItem(title: "Other Window", action: #selector(triggerOtherWindow), keyEquivalent: "o")
+        otherWindowItem.keyEquivalentModifierMask = [.control, .command]
+        otherWindowItem.target = self
+        menu.addItem(otherWindowItem)
 
         menu.addItem(.separator())
 
@@ -451,6 +464,14 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     @objc private func openSettings() {
         onOpenSettings()
+    }
+
+    @objc private func openBufferSwitcher() {
+        onSwitchBuffer()
+    }
+
+    @objc private func triggerOtherWindow() {
+        windowManager.switchToOtherWindow()
     }
 
     @objc private func openConfigFile() {

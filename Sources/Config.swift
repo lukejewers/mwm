@@ -43,12 +43,12 @@ struct MWMConfig: Codable, Equatable {
 
 enum KeyCodeMap {
     /// Keys permanently reserved for built-in layout & window actions (with Ctrl+Cmd).
-    static let reservedKeys: Set<String> = ["E", "F", "W"]
+    static let reservedKeys: Set<String> = ["B", "E", "F", "O", "W"]
 
     /// Ordered list of keys selectable for app shortcuts.
     static let allBindableKeys: [String] = [
-        "A", "B", "C", "D", "G", "H", "I", "J", "K", "L", "M",
-        "N", "O", "P", "Q", "R", "S", "T", "U", "V", "X", "Y", "Z",
+        "A", "C", "D", "G", "H", "I", "J", "K", "L", "M",
+        "N", "P", "Q", "R", "S", "T", "U", "V", "X", "Y", "Z",
         "1", "2", "3", "4", "5", "6", "7", "8", "9", "0",
         "-", "=", "[", "]", ";", "'", ",", ".", "/", "`", "\\",
     ]
@@ -113,7 +113,7 @@ enum KeyCodeMap {
 
     static func nextAvailableKey(excluding usedKeys: Set<String>) -> String {
         let normalizedUsed = Set(usedKeys.map { $0.uppercased() })
-        let preferredOrder = ["L", "H", "N", "O", "P", "U", "I", "T", "B", "G", "D", "S", "A"] + allBindableKeys
+        let preferredOrder = ["L", "H", "N", "P", "U", "I", "T", "G", "D", "S", "A"] + allBindableKeys
         for key in preferredOrder {
             if !reservedKeys.contains(key) && !normalizedUsed.contains(key) {
                 return key
