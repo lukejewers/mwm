@@ -5,7 +5,7 @@ SRCS        := $(wildcard Sources/*.swift)
 PLIST       := com.user.mwm.plist
 AGENT_DIR   := $(HOME)/Library/LaunchAgents
 BINARY_DEST := /usr/local/bin/$(TARGET)
-CURR_DIR    := $(HOME)/projects/mwm
+CURR_DIR    := $(CURDIR)
 
 .PHONY: all install uninstall clean restart
 
